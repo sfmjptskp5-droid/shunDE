@@ -1,0 +1,98 @@
+# 校园助手 iOS 版云端编译（无签名 IPA，供 SideStore / AltStore 侧载）
+# 用法：把这个文件放到你 fork 的 xiaoshun-assistant 仓库里面
+#       .github/workflows/build-ios.yml
+# 然后去仓库的 Actions 页面，选「Build iOS (unsigned IPA)」→ Run workflow。
+# 编译完成后在该次 run 的 Artifacts 下载 campus-assistant-ios-ipa。
+
+name: Build iOS (unsigned IPA)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Flutter version
+        run: flutter --version
+
+      # 原项目只有 Android / Linux，没有 ios 文件夹。
+      # 用临时项目生成 ios 脚手架再搬进来，避免 flutter create . 覆盖现有代码。
+      - name: Generate iOS scaffold
+        run: |
+          flutter create --platforms=ios --project-name campus_assistant --org com.xiaoshun /tmp/ios_scaffold
+          cp -R /tmp/ios_scaffold/ios ./ios
+
+      - name: Patch Info.plist (app name, location, map schemes)
+        run: |
+          PLIST=ios/Runner/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 校园助手" "$PLIST" || \
+            /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string 校园助手" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSLocationWhenInUseUsageDescription string 用于校园地图定位" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Add :LSApplicationQueriesSchemes array" "$PLIST" || true
+          for scheme in iosamap baidumap qqmap; do
+            /usr/libexec/PlistBuddy -c "Add :LSApplicationQueriesSchemes: string $scheme" "$PLIST" || true
+          done
+
+      # permission_handler 需要在 Podfile 开 PERMISSION_LOCATION，否则定位权限永远是 denied。
+      - name: Patch Podfile (permission_handler location)
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path('ios/Podfile')
+          s = p.read_text()
+          anchor = 'flutter_additional_ios_build_settings(target)'
+          inject = anchor + """
+              target.build_configurations.each do |config|
+                config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] ||= ['$(inherited)']
+                config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] << 'PERMISSION_LOCATION=1'
+              end"""
+          if 'PERMISSION_LOCATION' not in s:
+              assert anchor in s, 'Podfile anchor not found'
+              s = s.replace(anchor, inject, 1)
+              p.write_text(s)
+          print('Podfile patched')
+          PY
+
+      # 用项目自带的 1024 图标做 App 图标（所有尺寸共用同一张，侧载够用）。
+      - name: Set app icon
+        run: |
+          ICONSET=ios/Runner/Assets.xcassets/AppIcon.appiconset
+          cp assets/images/icon.png "$ICONSET/Icon-App-1024x1024@1x.png"
+          python3 - <<'PY'
+          import json, pathlib
+          d = pathlib.Path('ios/Runner/Assets.xcassets/AppIcon.appiconset')
+          contents = json.loads((d / 'Contents.json').read_text())
+          for img in contents['images']:
+              img['filename'] = 'Icon-App-1024x1024@1x.png'
+          (d / 'Contents.json').write_text(json.dumps(contents, indent=2))
+          print('icon set')
+          PY
+
+      - name: Pub get
+        run: flutter pub get
+
+      - name: Build iOS (no codesign)
+        run: flutter build ios --release --no-codesign --dart-define=APP_ENV=prod
+
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -r campus-assistant-ios.ipa Payload
+          ls -lh campus-assistant-ios.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: campus-assistant-ios-ipa
+          path: campus-assistant-ios.ipa
