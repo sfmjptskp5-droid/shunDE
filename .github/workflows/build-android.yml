@@ -35,13 +35,13 @@ jobs:
         run: flutter pub get
 
       - name: Build APK
-        run: flutter build apk --release --dart-define=APP_ENV=prod
+        run: flutter build apk --profile --dart-define=APP_ENV=prod
 
       - name: Show APK
-        run: ls -lh build/app/outputs/flutter-apk/app-release.apk
+        run: ls -lh build/app/outputs/flutter-apk/app-profile.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: campus-assistant-android-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: build/app/outputs/flutter-apk/app-profile.apk
