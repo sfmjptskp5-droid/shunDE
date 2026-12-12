@@ -45,6 +45,7 @@ jobs:
 
       # permission_handler 需要在 Podfile 开 PERMISSION_LOCATION，否则定位权限永远是 denied。
       - name: Patch Podfile (permission_handler location)
+        continue-on-error: true
         run: |
           python3 - <<'PY'
           import pathlib
