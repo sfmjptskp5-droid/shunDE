@@ -1,3 +1,4 @@
+
 # 校园助手 Android 版云端编译（APK，可直接安装）
 # 用法：把这个文件放到你 fork 的仓库里面 .github/workflows/build-android.yml
 # 然后去仓库 Actions 页面，选「Build Android (APK)」→ Run workflow。
@@ -33,6 +34,11 @@ jobs:
 
       - name: Pub get
         run: flutter pub get
+
+      - name: Create signing key
+        run: |
+          keytool -genkeypair -v -keystore android/upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload -storepass android123 -keypass android123 -dname "CN=Android, OU=Dev, O=Dev, L=City, S=State, C=CN"
+          printf 'storePassword=android123\nkeyPassword=android123\nkeyAlias=upload\nstoreFile=upload-keystore.jks\n' > android/key.properties
 
       - name: Build APK
         run: flutter build apk --profile --dart-define=APP_ENV=prod
